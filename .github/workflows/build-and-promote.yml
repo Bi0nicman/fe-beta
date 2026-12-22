@@ -1,0 +1,81 @@
+# CI di fe-beta nel modello GitOps a due livelli:
+#  1. build   -> builda e pusha ghcr.io/<owner>/fe-beta:<sha>
+#  2. promote -> fa commit del nuovo tag in deploy/fe-beta/compose.yaml nel repo GitOps
+# doco-cd legge SOLO il repo GitOps e applica la modifica.
+#
+# Configurazione richiesta in questo repo (Settings -> Secrets and variables -> Actions):
+#  - variabile GITOPS_REPO  : owner/nome del repo GitOps (es. my-user/dococd-gitops-test)
+#  - secret    GITOPS_TOKEN : fine-grained PAT con "Contents: Read and write" sul repo GitOps
+name: build-and-promote
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-and-promote
+  cancel-in-progress: false
+
+env:
+  APP_NAME: fe-beta
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.img.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: img
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${APP_NAME}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: GIT_SHA=${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ${{ steps.img.outputs.image }}:${{ github.sha }}
+            ${{ steps.img.outputs.image }}:latest
+
+  promote:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.GITOPS_REPO }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          ref: main
+          path: gitops
+      - name: Aggiorna il tag immagine nel repo GitOps
+        working-directory: gitops
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}:${{ github.sha }}
+        run: |
+          file="deploy/${APP_NAME}/compose.yaml"
+          sed -i -E "s#^([[:space:]]*image:[[:space:]]*).*#\1${IMAGE}#" "$file"
+          git diff
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$file"
+          git diff --cached --quiet && { echo "Nessuna modifica"; exit 0; }
+          git commit -m "deploy: ${APP_NAME} -> ${GITHUB_SHA::7}" \
+                     -m "Source: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          # retry: alpha e beta possono promuovere in contemporanea
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep $((i * 3))
+          done
+          exit 1
