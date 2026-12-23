@@ -1,10 +1,10 @@
 # CI di fe-beta nel modello GitOps a due livelli:
 #  1. build   -> builda e pusha ghcr.io/<owner>/fe-beta:<sha>
-#  2. promote -> fa commit del nuovo tag in deploy/fe-beta/compose.yaml nel repo GitOps
+#  2. promote -> fa commit del nuovo tag in apps/fe-beta/compose.yaml nel repo GitOps
 # doco-cd legge SOLO il repo GitOps e applica la modifica.
 #
 # Configurazione richiesta in questo repo (Settings -> Secrets and variables -> Actions):
-#  - variabile GITOPS_REPO  : owner/nome del repo GitOps (es. my-user/dococd-gitops-test)
+#  - variabile GITOPS_REPO  : owner/nome del repo GitOps (es. my-user/dococd-test)
 #  - secret    GITOPS_TOKEN : fine-grained PAT con "Contents: Read and write" sul repo GitOps
 name: build-and-promote
 
