@@ -64,7 +64,7 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}:${{ github.sha }}
         run: |
-          file="deploy/${APP_NAME}/compose.yaml"
+          file="apps/${APP_NAME}/compose.yaml"
           sed -i -E "s#^([[:space:]]*image:[[:space:]]*).*#\1${IMAGE}#" "$file"
           git diff
           git config user.name "github-actions[bot]"
